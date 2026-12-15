@@ -1,6 +1,7 @@
 from flask import Flask, make_response, request
 from flask_migrate import Migrate
 from marshmallow import ValidationError
+from sqlalchemy.exc import IntegrityError
 
 from models import db, Exercise, Workout, WorkoutExercise
 from schemas import (
@@ -56,6 +57,48 @@ def delete_workout(id):
     if workout is None:
         return make_response({"errors": ["Workout not found"]}, 404)
     db.session.delete(workout)
+    db.session.commit()
+    return make_response("", 204)
+
+
+@app.route("/exercises", methods=["GET"])
+def get_exercises():
+    exercises = Exercise.query.all()
+    return make_response(exercises_schema.dump(exercises), 200)
+
+
+@app.route("/exercises/<int:id>", methods=["GET"])
+def get_exercise_by_id(id):
+    exercise = db.session.get(Exercise, id)
+    if exercise is None:
+        return make_response({"errors": ["Exercise not found"]}, 404)
+    return make_response(exercise_schema.dump(exercise), 200)
+
+
+@app.route("/exercises", methods=["POST"])
+def create_exercise():
+    try:
+        data = exercise_schema.load(request.get_json() or {})
+        new_exercise = Exercise(**data)
+        db.session.add(new_exercise)
+        db.session.commit()
+        return make_response(exercise_schema.dump(new_exercise), 201)
+    except ValidationError as err:
+        return make_response({"errors": err.messages}, 400)
+    except ValueError as err:
+        db.session.rollback()
+        return make_response({"errors": [str(err)]}, 400)
+    except IntegrityError:
+        db.session.rollback()
+        return make_response({"errors": ["Exercise name already exists"]}, 400)
+
+
+@app.route("/exercises/<int:id>", methods=["DELETE"])
+def delete_exercise(id):
+    exercise = db.session.get(Exercise, id)
+    if exercise is None:
+        return make_response({"errors": ["Exercise not found"]}, 404)
+    db.session.delete(exercise)
     db.session.commit()
     return make_response("", 204)
 
